@@ -4,6 +4,7 @@ const fft = require("fourier-transform");
 const blackman = require("scijs-window-functions/blackman");
 const AudioBus = require("../core/AudioBus");
 const { toDecibel, normalize } = require("../../utils");
+const { SPEAKERS } = require("../../constants/ChannelInterpretation");
 
 const MAX_FFT_SIZE = 32768;
 
@@ -11,6 +12,7 @@ const AnalyserNodeDSP = {
   dspInit(sampleRate) {
     this._timeDomainBuffer = [];
     this._analyserBus = new AudioBus(1, MAX_FFT_SIZE, sampleRate);
+    this._analyserBus.setChannelInterpretation(SPEAKERS);
     this._analyserBusOffset = 0;
     this._audioData = this._analyserBus.audioData.channelData[0];
   },
@@ -98,12 +100,17 @@ const AnalyserNodeDSP = {
     const outputBus = this.outputs[0].bus;
     const analyserBus = this._analyserBus;
     const blockSize = inputBus.audioData.length;
+    const offset = this._analyserBusOffset|0;
 
-    // just pass data through
+    // just pass data through (channels are kept untouched)
     outputBus.copyFrom(inputBus);
 
-    // merge and store data in our buffer
-    analyserBus.copyFromWithOffset(inputBus, this._analyserBusOffset);
+    // down-mix to mono and store data in our buffer.
+    // the analyser always works on a single channel, so a multi-channel
+    // input has to be mixed down instead of copied one-to-one.
+    analyserBus.setChannelInterpretation(this.getChannelInterpretation());
+    analyserBus.getChannelData()[0].fill(0, offset, offset + blockSize);
+    analyserBus.sumFromWithOffset(inputBus, offset);
 
     this._analyserBusOffset += blockSize;
     if (MAX_FFT_SIZE <= this._analyserBusOffset) {
